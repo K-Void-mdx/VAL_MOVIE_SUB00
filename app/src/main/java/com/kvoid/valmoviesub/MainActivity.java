@@ -42,6 +42,11 @@ public class MainActivity extends AppCompatActivity {
         adapter = new ShowAdapter();
         grid.setAdapter(adapter);
 
+        float widthDp = getResources().getDisplayMetrics().widthPixels
+                / getResources().getDisplayMetrics().density;
+        int cols = Math.max(2, Math.min(6, Math.round(widthDp / 170f)));
+        grid.setNumColumns(cols);
+
         findViewById(R.id.add).setOnClickListener(v -> pickFolder());
         findViewById(R.id.rescan).setOnClickListener(v -> scan());
 
