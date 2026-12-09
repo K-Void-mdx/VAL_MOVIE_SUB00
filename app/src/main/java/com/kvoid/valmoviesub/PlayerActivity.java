@@ -14,6 +14,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.ImageButton;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -34,6 +35,7 @@ public class PlayerActivity extends AppCompatActivity {
 
     private static final long DOUBLE_TAP_MS = 280L;
     private static final long ADVANCE_WINDOW_MS = 20000L;
+    private static final long CONTROLS_TIMEOUT_MS = 3000L;
 
     private ExoPlayer player;
     private PlayerView playerView;
@@ -41,6 +43,14 @@ public class PlayerActivity extends AppCompatActivity {
     private ImageButton subBtn;
     private AudioManager audio;
     private Uri video;
+
+    private View controls;
+    private TextView ctrlTitle;
+    private TextView timeCur;
+    private TextView timeDur;
+    private SeekBar seekBar;
+    private ImageButton btnPlay;
+    private boolean dragging;
 
     private final List<Episode> playlist = new ArrayList<>();
     private int index = 0;
@@ -54,18 +64,22 @@ public class PlayerActivity extends AppCompatActivity {
     private boolean advanceCancelled;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private boolean controllerVisible = true;
     private final Runnable singleTap = () -> {
-        if (controllerVisible) playerView.hideController();
-        else playerView.showController();
+        if (controls == null) return;
+        if (controls.getVisibility() == View.VISIBLE) hideControls();
+        else showControls();
     };
     private final Runnable hideHint = () -> {
         if (hint != null) hint.setVisibility(View.GONE);
     };
+    private final Runnable autoHide = this::hideControls;
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
             try {
+                if (controls != null && controls.getVisibility() == View.VISIBLE) {
+                    updateProgressUi();
+                }
                 if (player != null && !advanceCancelled && autoPlayNext
                         && hasNext() && player.isPlaying()) {
                     long d = player.getDuration();
@@ -123,16 +137,24 @@ public class PlayerActivity extends AppCompatActivity {
         touchSlop = 16f * getResources().getDisplayMetrics().density;
         hint = findViewById(R.id.gesture_hint);
         subBtn = findViewById(R.id.sub_btn);
+
+        controls = findViewById(R.id.controls);
+        ctrlTitle = findViewById(R.id.ctrl_title);
+        timeCur = findViewById(R.id.time_cur);
+        timeDur = findViewById(R.id.time_dur);
+        seekBar = findViewById(R.id.seek);
+        btnPlay = findViewById(R.id.btn_play);
+        ImageButton btnRewind = findViewById(R.id.btn_rewind);
+        ImageButton btnForward = findViewById(R.id.btn_forward);
+
         upNext = findViewById(R.id.up_next);
         upNextText = findViewById(R.id.up_next_text);
 
         playerView = findViewById(R.id.player_view);
+        playerView.setUseController(false);
         player = new ExoPlayer.Builder(this).build();
         playerView.setPlayer(player);
         playerView.setKeepScreenOn(true);
-        playerView.setControllerVisibilityListener(
-                (PlayerView.ControllerVisibilityListener) visibility ->
-                        controllerVisible = visibility == View.VISIBLE);
         playerView.setOnTouchListener(this::onPlayerTouch);
 
         subBtn.setOnClickListener(v -> toggleSubs());
@@ -143,6 +165,41 @@ public class PlayerActivity extends AppCompatActivity {
             hideUpNext();
         });
 
+        btnPlay.setOnClickListener(v -> {
+            if (player == null) return;
+            if (player.isPlaying()) player.pause();
+            else player.play();
+            showControls();
+        });
+        btnRewind.setOnClickListener(v -> {
+            seekBy(-seekSeconds * 1000L, true);
+            showControls();
+        });
+        btnForward.setOnClickListener(v -> {
+            seekBy(seekSeconds * 1000L, false);
+            showControls();
+        });
+
+        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                if (fromUser && timeCur != null) timeCur.setText(fmt(progress * 1000L));
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar sb) {
+                dragging = true;
+                ui.removeCallbacks(autoHide);
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar sb) {
+                dragging = false;
+                if (player != null) player.seekTo(sb.getProgress() * 1000L);
+                showControls();
+            }
+        });
+
         buildPlaylist();
 
         player.addListener(new Player.Listener() {
@@ -150,11 +207,15 @@ public class PlayerActivity extends AppCompatActivity {
             public void onPlaybackStateChanged(int state) {
                 if (state == Player.STATE_ENDED) onEnded();
             }
+
+            @Override
+            public void onIsPlayingChanged(boolean isPlaying) {
+                updatePlayIcon();
+            }
         });
 
         playCurrent();
-
-        showHint("Tap: controls | Double-tap sides: " + seekSeconds + "s | Swipe sides: bright / vol", 3000);
+        showControls();
     }
 
     private void readSettings() {
@@ -221,12 +282,70 @@ public class PlayerActivity extends AppCompatActivity {
         if (saved > 5000L) player.seekTo(saved);
         player.play();
 
-        String name = showTitle == null || showTitle.isEmpty() ? "" : showTitle + "  ";
-        setTitle(name + (e.label != null ? e.label : ""));
+        updateTitleText();
+        updatePlayIcon();
 
         advanceCancelled = false;
         upNextShown = false;
         hideUpNext();
+    }
+
+    private void updateTitleText() {
+        if (playlist.isEmpty() || index < 0 || index >= playlist.size()) return;
+        Episode e = playlist.get(index);
+        String name = showTitle == null || showTitle.isEmpty() ? "" : showTitle;
+        String lab = e.label != null ? e.label : "";
+        String full = name.isEmpty() ? lab : (lab.isEmpty() ? name : name + "  \u00b7  " + lab);
+        if (ctrlTitle != null) ctrlTitle.setText(full);
+        setTitle(full);
+    }
+
+    private void showControls() {
+        if (controls == null) return;
+        controls.animate().cancel();
+        controls.setVisibility(View.VISIBLE);
+        controls.animate().alpha(1f).setDuration(150).start();
+        ui.removeCallbacks(autoHide);
+        ui.postDelayed(autoHide, CONTROLS_TIMEOUT_MS);
+        updatePlayIcon();
+        updateProgressUi();
+    }
+
+    private void hideControls() {
+        if (controls == null) return;
+        ui.removeCallbacks(autoHide);
+        controls.animate().cancel();
+        controls.animate().alpha(0f).setDuration(150).withEndAction(() -> {
+            if (controls != null) controls.setVisibility(View.GONE);
+        }).start();
+    }
+
+    private void updatePlayIcon() {
+        if (btnPlay == null) return;
+        boolean playing = player != null && player.isPlaying();
+        btnPlay.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
+    }
+
+    private void updateProgressUi() {
+        if (player == null || seekBar == null) return;
+        long d = player.getDuration();
+        long p = player.getCurrentPosition();
+        if (d > 0) {
+            int secs = (int) (d / 1000);
+            if (seekBar.getMax() != secs) seekBar.setMax(secs);
+            if (!dragging) seekBar.setProgress((int) (p / 1000));
+            timeDur.setText(fmt(d));
+            if (!dragging) timeCur.setText(fmt(p));
+        }
+    }
+
+    private String fmt(long ms) {
+        long s = Math.max(0L, ms) / 1000L;
+        long h = s / 3600;
+        long m = (s % 3600) / 60;
+        long sec = s % 60;
+        if (h > 0) return String.format("%d:%02d:%02d", h, m, sec);
+        return String.format("%d:%02d", m, sec);
     }
 
     private boolean hasNext() {

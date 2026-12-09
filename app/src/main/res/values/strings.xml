@@ -21,5 +21,5 @@
 
     <string name="subtitles_body">Subtitles are optional. A video plays with or without them.\nTo add subtitles, place a subtitle file next to the video with the SAME name, but ending in .srt, .ass or .vtt.\nExample: for Supernatural_360P_S11_E01.mp4 place Supernatural_360P_S11_E01.srt in the same folder.\nThe episode list shows SUB when a matching subtitle is found, and NO SUB otherwise.\nThis app does NOT download films and does NOT translate subtitles. You see English only if the subtitle file, or the track inside the video, is in English. Picture-based subtitles such as PGS or VobSub are not supported.</string>
 
-    <string name="about_body">VAL Movie Sub v1.3\nA local, offline video browser with subtitles, watch progress and auto-play.\nNo accounts, no cloud, no ads. The app only reads the folder you choose, and it never moves, renames or deletes your videos. Watch progress is stored on this device only.</string>
+    <string name="about_body">VAL Movie Sub v1.4\nA local, offline video browser with subtitles, watch progress and auto-play.\nNo accounts, no cloud, no ads. The app only reads the folder you choose, and it never moves, renames or deletes your videos. Watch progress is stored on this device only.</string>
 </resources>
