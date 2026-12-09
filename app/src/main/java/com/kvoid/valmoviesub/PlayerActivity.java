@@ -1,6 +1,5 @@
 package com.kvoid.valmoviesub;
 
-import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.media.AudioManager;
@@ -22,6 +21,7 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.ui.PlayerView;
 
@@ -103,9 +103,18 @@ public class PlayerActivity extends AppCompatActivity {
             mb.setSubtitleConfigurations(Collections.singletonList(sc));
         }
         player.setMediaItem(mb.build());
+        player.addListener(new Player.Listener() {
+            @Override
+            public void onPlaybackStateChanged(int state) {
+                if (state == Player.STATE_ENDED && video != null) {
+                    long d = player.getDuration();
+                    if (d > 0) Progress.save(PlayerActivity.this, video, d, d);
+                }
+            }
+        });
         player.prepare();
 
-        long saved = prefs().getLong(posKey(), 0L);
+        long saved = Progress.pos(this, video);
         if (saved > 5000L) player.seekTo(saved);
         player.play();
 
@@ -124,14 +133,6 @@ public class PlayerActivity extends AppCompatActivity {
             wic.setSystemBarsBehavior(
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         }
-    }
-
-    private SharedPreferences prefs() {
-        return getSharedPreferences("val", MODE_PRIVATE);
-    }
-
-    private String posKey() {
-        return "pos:" + (video == null ? "" : video.toString());
     }
 
     private boolean onPlayerTouch(View v, MotionEvent e) {
@@ -265,15 +266,12 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         super.onStop();
-        if (player != null) {
+        if (player != null && video != null) {
             long p = player.getCurrentPosition();
             long d = player.getDuration();
-            if (video != null) {
-                if (d > 0 && p > 3000 && p < d - 3000) {
-                    prefs().edit().putLong(posKey(), p).apply();
-                } else {
-                    prefs().edit().remove(posKey()).apply();
-                }
+            if (d > 0) {
+                long store = (p >= d - 3000) ? d : p;
+                Progress.save(this, video, store, d);
             }
             player.pause();
         }

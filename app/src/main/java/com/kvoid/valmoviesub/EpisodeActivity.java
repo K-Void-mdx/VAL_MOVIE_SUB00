@@ -1,17 +1,41 @@
 package com.kvoid.valmoviesub;
 
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
-import android.widget.ArrayAdapter;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
+import android.widget.ImageView;
 import android.widget.ListView;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 public class EpisodeActivity extends AppCompatActivity {
+
+    private Show show;
+    private final List<Row> rows = new ArrayList<>();
+    private RowAdapter adapter;
+
+    private static class Row {
+        boolean header;
+        String title;
+        String meta;
+        int progress;
+        Episode ep;
+    }
+
+    private static class Agg {
+        int total, opened, watched, subs, pct;
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -23,19 +47,17 @@ public class EpisodeActivity extends AppCompatActivity {
             finish();
             return;
         }
-
-        Show show = Repo.shows.get(idx);
+        show = Repo.shows.get(idx);
         ((TextView) findViewById(R.id.header)).setText(show.title);
 
         ListView list = findViewById(R.id.list);
-        final List<String> labels = new ArrayList<>();
-        for (Episode e : show.episodes) {
-            labels.add(e.label + (e.subtitle != null ? "    [sub]" : ""));
-        }
-        list.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, labels));
-
+        adapter = new RowAdapter();
+        list.setAdapter(adapter);
         list.setOnItemClickListener((parent, view, pos, id) -> {
-            Episode e = show.episodes.get(pos);
+            if (pos < 0 || pos >= rows.size()) return;
+            Row r = rows.get(pos);
+            if (r.header || r.ep == null) return;
+            Episode e = r.ep;
             Intent i = new Intent(this, PlayerActivity.class);
             i.setData(e.video);
             if (e.subtitle != null) {
@@ -45,5 +67,146 @@ public class EpisodeActivity extends AppCompatActivity {
             i.putExtra("title", show.title + "  " + e.label);
             startActivity(i);
         });
+
+        rebuild();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        rebuild();
+    }
+
+    private Agg agg(List<Episode> eps) {
+        Agg a = new Agg();
+        a.total = eps.size();
+        int sum = 0;
+        for (Episode e : eps) {
+            int p = Progress.percent(this, e.video);
+            if (p >= 0) {
+                a.opened++;
+                if (p >= 92) a.watched++;
+            }
+            if (p > 0) sum += p;
+            if (e.subtitle != null) a.subs++;
+        }
+        a.pct = eps.isEmpty() ? 0 : Math.round(sum / (float) eps.size());
+        return a;
+    }
+
+    private void rebuild() {
+        if (show == null) return;
+        rows.clear();
+        TreeMap<Integer, List<Episode>> seasons = new TreeMap<>();
+        List<Episode> movies = new ArrayList<>();
+        for (Episode e : show.episodes) {
+            if (e.season >= 0) {
+                List<Episode> l = seasons.get(e.season);
+                if (l == null) {
+                    l = new ArrayList<>();
+                    seasons.put(e.season, l);
+                }
+                l.add(e);
+            } else {
+                movies.add(e);
+            }
+        }
+        for (Map.Entry<Integer, List<Episode>> en : seasons.entrySet()) {
+            List<Episode> eps = en.getValue();
+            Agg a = agg(eps);
+            Row h = new Row();
+            h.header = true;
+            h.title = String.format("Season %02d", en.getKey());
+            h.meta = metaText(a);
+            h.progress = a.pct;
+            rows.add(h);
+            for (Episode e : eps) {
+                Row r = new Row();
+                r.ep = e;
+                rows.add(r);
+            }
+        }
+        if (!movies.isEmpty()) {
+            Agg a = agg(movies);
+            Row h = new Row();
+            h.header = true;
+            h.title = "Movies";
+            h.meta = metaText(a);
+            h.progress = a.pct;
+            rows.add(h);
+            for (Episode e : movies) {
+                Row r = new Row();
+                r.ep = e;
+                rows.add(r);
+            }
+        }
+        adapter.notifyDataSetChanged();
+    }
+
+    private String metaText(Agg a) {
+        if (a.opened == 0) {
+            return a.total + " eps  \u00b7  " + a.subs + " sub  \u00b7  Not opened";
+        }
+        return a.total + " eps  \u00b7  " + a.subs + " sub  \u00b7  "
+                + a.watched + "/" + a.total + "  \u00b7  " + a.pct + "%";
+    }
+
+    private class RowAdapter extends BaseAdapter {
+        @Override public int getCount() { return rows.size(); }
+        @Override public Object getItem(int i) { return rows.get(i); }
+        @Override public long getItemId(int i) { return i; }
+        @Override public int getViewTypeCount() { return 2; }
+        @Override public int getItemViewType(int i) { return rows.get(i).header ? 0 : 1; }
+
+        @Override
+        public View getView(int i, View convert, ViewGroup parent) {
+            Row r = rows.get(i);
+            LayoutInflater inf = LayoutInflater.from(EpisodeActivity.this);
+            if (r.header) {
+                View v = convert != null ? convert
+                        : inf.inflate(R.layout.item_season_header, parent, false);
+                ((TextView) v.findViewById(R.id.hdr_title)).setText(r.title);
+                ((TextView) v.findViewById(R.id.hdr_meta)).setText(r.meta);
+                ((ProgressBar) v.findViewById(R.id.hdr_progress)).setProgress(r.progress);
+                return v;
+            }
+
+            View v = convert != null ? convert
+                    : inf.inflate(R.layout.item_episode, parent, false);
+            Episode e = r.ep;
+            ((TextView) v.findViewById(R.id.ep_label)).setText(e.label);
+
+            TextView pct = v.findViewById(R.id.ep_pct);
+            ProgressBar bar = v.findViewById(R.id.ep_progress);
+            TextView sub = v.findViewById(R.id.ep_sub);
+            ImageView thumb = v.findViewById(R.id.ep_thumb);
+
+            int p = Progress.percent(EpisodeActivity.this, e.video);
+            if (p < 0) {
+                pct.setText("Not opened");
+                pct.setTextColor(0xFF8A9BAE);
+                bar.setProgress(0);
+            } else {
+                pct.setText(p + "%");
+                pct.setTextColor(0xFF4FC3F7);
+                bar.setProgress(p);
+            }
+
+            if (e.subtitle != null) {
+                sub.setText("SUB");
+                sub.setTextColor(0xFF7CFFB2);
+            } else {
+                sub.setText("NO SUB");
+                sub.setTextColor(0xFF8A9BAE);
+            }
+
+            final Uri src = e.video;
+            thumb.setTag(src);
+            thumb.setImageDrawable(null);
+            Thumbs.load(EpisodeActivity.this, src, 30000000L, 208, 117, b -> {
+                if (b != null && src.equals(thumb.getTag())) thumb.setImageBitmap(b);
+            });
+            return v;
+        }
     }
 }

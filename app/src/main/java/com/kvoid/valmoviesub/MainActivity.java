@@ -11,6 +11,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.GridView;
+import android.widget.ImageView;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
@@ -59,6 +61,12 @@ public class MainActivity extends AppCompatActivity {
         });
 
         scan();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (adapter != null) adapter.notifyDataSetChanged();
     }
 
     private SharedPreferences prefs() {
@@ -123,10 +131,59 @@ public class MainActivity extends AppCompatActivity {
                     : LayoutInflater.from(MainActivity.this)
                     .inflate(R.layout.item_show, parent, false);
             Show s = shows.get(i);
+
             TextView t = v.findViewById(R.id.show_title);
-            TextView c = v.findViewById(R.id.show_count);
+            TextView meta = v.findViewById(R.id.show_meta);
+            TextView badge = v.findViewById(R.id.show_badge);
+            ProgressBar bar = v.findViewById(R.id.show_progress);
+            ImageView poster = v.findViewById(R.id.show_poster);
+
+            int opened = 0;
+            int sum = 0;
+            int subs = 0;
+            int minS = Integer.MAX_VALUE;
+            int maxS = -1;
+            boolean anySeason = false;
+            for (Episode e : s.episodes) {
+                int p = Progress.percent(MainActivity.this, e.video);
+                if (p >= 0) opened++;
+                if (p > 0) sum += p;
+                if (e.subtitle != null) subs++;
+                if (e.season >= 0) {
+                    anySeason = true;
+                    minS = Math.min(minS, e.season);
+                    maxS = Math.max(maxS, e.season);
+                }
+            }
+            int overall = s.episodes.isEmpty() ? 0
+                    : Math.round(sum / (float) s.episodes.size());
+
             t.setText(s.title);
-            c.setText(s.episodes.size() + " episode" + (s.episodes.size() == 1 ? "" : "s"));
+            bar.setProgress(overall);
+            badge.setText(opened == 0 ? "Not opened" : (overall + "%"));
+
+            String metaText;
+            if (!anySeason) {
+                metaText = s.episodes.size() == 1
+                        ? "Movie  \u00b7  " + subs + " sub"
+                        : s.episodes.size() + " videos  \u00b7  " + subs + " sub";
+            } else {
+                String range = (minS == maxS)
+                        ? String.format("S%02d", minS)
+                        : String.format("S%02d\u2013S%02d", minS, maxS);
+                metaText = String.format("%s  \u00b7  %d eps  \u00b7  %d sub",
+                        range, s.episodes.size(), subs);
+            }
+            meta.setText(metaText);
+
+            final Uri src = s.episodes.isEmpty() ? null : s.episodes.get(0).video;
+            poster.setTag(src);
+            poster.setImageDrawable(null);
+            if (src != null) {
+                Thumbs.load(MainActivity.this, src, 60000000L, 480, 270, b -> {
+                    if (b != null && src.equals(poster.getTag())) poster.setImageBitmap(b);
+                });
+            }
             return v;
         }
     }
