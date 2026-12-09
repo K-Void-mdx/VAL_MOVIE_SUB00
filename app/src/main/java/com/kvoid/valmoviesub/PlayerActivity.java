@@ -81,8 +81,9 @@ public class PlayerActivity extends AppCompatActivity {
         player = new ExoPlayer.Builder(this).build();
         playerView.setPlayer(player);
         playerView.setKeepScreenOn(true);
-        playerView.setControllerVisibilityListener(visibility ->
-                controllerVisible = visibility == View.VISIBLE);
+        playerView.setControllerVisibilityListener(
+                (PlayerView.ControllerVisibilityListener) visibility ->
+                        controllerVisible = visibility == View.VISIBLE);
         playerView.setOnTouchListener(this::onPlayerTouch);
 
         subBtn.setOnClickListener(v -> toggleSubs());
