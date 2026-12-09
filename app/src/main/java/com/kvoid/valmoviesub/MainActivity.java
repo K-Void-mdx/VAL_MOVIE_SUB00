@@ -51,6 +51,8 @@ public class MainActivity extends AppCompatActivity {
 
         findViewById(R.id.add).setOnClickListener(v -> pickFolder());
         findViewById(R.id.rescan).setOnClickListener(v -> scan());
+        findViewById(R.id.settings).setOnClickListener(
+                v -> startActivity(new Intent(this, SettingsActivity.class)));
 
         grid.setOnItemClickListener((parent, view, pos, id) -> {
             if (pos < shows.size()) {

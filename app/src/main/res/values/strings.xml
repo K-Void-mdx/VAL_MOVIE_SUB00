@@ -1,4 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">VAL Movie Sub</string>
+
+    <string name="settings">Settings</string>
+    <string name="playback">Playback</string>
+    <string name="autoplay_label">Auto-play next episode near the end</string>
+    <string name="seek_label">Double-tap skip length</string>
+    <string name="how_to_use_title">How to use</string>
+    <string name="subtitles_title">Subtitles</string>
+    <string name="about_title">About</string>
+    <string name="done">Done</string>
+
+    <string-array name="seek_options">
+        <item>10 seconds</item>
+        <item>20 seconds</item>
+        <item>30 seconds</item>
+    </string-array>
+
+    <string name="how_to_use_body">1. Tap the Add folder button and pick the folder that holds your videos.\n2. Titles appear as cards with a banner and how much you have watched. A title you never played says Not opened.\n3. Tap a title to see its seasons and episodes. Tap an episode to play it.\n4. In the player: single tap shows the controls. Double-tap the left or right side to skip back or forward. Swipe up or down on the left side for brightness, and on the right side for volume. The CC button toggles subtitles. The rotate button changes the screen orientation.\n5. Near the end, the next episode auto-plays. You can turn that off in this Settings screen.</string>
+
+    <string name="subtitles_body">Subtitles are optional. A video plays with or without them.\nTo add subtitles, place a subtitle file next to the video with the SAME name, but ending in .srt, .ass or .vtt.\nExample: for Supernatural_360P_S11_E01.mp4 place Supernatural_360P_S11_E01.srt in the same folder.\nThe episode list shows SUB when a matching subtitle is found, and NO SUB otherwise.\nThis app does NOT download films and does NOT translate subtitles. You see English only if the subtitle file, or the track inside the video, is in English. Picture-based subtitles such as PGS or VobSub are not supported.</string>
+
+    <string name="about_body">VAL Movie Sub v1.3\nA local, offline video browser with subtitles, watch progress and auto-play.\nNo accounts, no cloud, no ads. The app only reads the folder you choose, and it never moves, renames or deletes your videos. Watch progress is stored on this device only.</string>
 </resources>

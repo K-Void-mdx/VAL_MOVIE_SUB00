@@ -1,5 +1,6 @@
 package com.kvoid.valmoviesub;
 
+import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.media.AudioManager;
@@ -25,12 +26,14 @@ import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.ui.PlayerView;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 
 public class PlayerActivity extends AppCompatActivity {
 
-    private static final long SEEK_MS = 10000L;
     private static final long DOUBLE_TAP_MS = 280L;
+    private static final long ADVANCE_WINDOW_MS = 20000L;
 
     private ExoPlayer player;
     private PlayerView playerView;
@@ -38,6 +41,17 @@ public class PlayerActivity extends AppCompatActivity {
     private ImageButton subBtn;
     private AudioManager audio;
     private Uri video;
+
+    private final List<Episode> playlist = new ArrayList<>();
+    private int index = 0;
+    private String showTitle = "";
+    private int seekSeconds = 10;
+    private boolean autoPlayNext = true;
+
+    private View upNext;
+    private TextView upNextText;
+    private boolean upNextShown;
+    private boolean advanceCancelled;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private boolean controllerVisible = true;
@@ -48,12 +62,43 @@ public class PlayerActivity extends AppCompatActivity {
     private final Runnable hideHint = () -> {
         if (hint != null) hint.setVisibility(View.GONE);
     };
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                if (player != null && !advanceCancelled && autoPlayNext
+                        && hasNext() && player.isPlaying()) {
+                    long d = player.getDuration();
+                    long p = player.getCurrentPosition();
+                    if (d > 0) {
+                        long rem = d - p;
+                        if (rem <= ADVANCE_WINDOW_MS) {
+                            if (!upNextShown) {
+                                upNextShown = true;
+                                if (upNext != null) upNext.setVisibility(View.VISIBLE);
+                            }
+                            int secs = (int) Math.max(0, (rem + 999) / 1000);
+                            if (upNextText != null) {
+                                upNextText.setText("Up next: " + nextName()
+                                        + "\nAuto-playing in " + secs + "s");
+                            }
+                            if (rem <= 800) {
+                                playNext();
+                            }
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            ui.postDelayed(this, 500);
+        }
+    };
 
     private boolean subsOn = true;
     private float touchSlop;
     private float downX, downY;
     private boolean moved;
-    private int mode; // 0 none, 1 brightness, 2 volume, 3 horizontal
+    private int mode;
     private float startBrightness;
     private int startVolume, maxVolume;
     private long lastTapAt;
@@ -66,6 +111,8 @@ public class PlayerActivity extends AppCompatActivity {
         enterImmersive();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
+        readSettings();
+
         video = getIntent().getData();
         if (video == null) {
             finish();
@@ -76,6 +123,8 @@ public class PlayerActivity extends AppCompatActivity {
         touchSlop = 16f * getResources().getDisplayMetrics().density;
         hint = findViewById(R.id.gesture_hint);
         subBtn = findViewById(R.id.sub_btn);
+        upNext = findViewById(R.id.up_next);
+        upNextText = findViewById(R.id.up_next_text);
 
         playerView = findViewById(R.id.player_view);
         player = new ExoPlayer.Builder(this).build();
@@ -88,40 +137,129 @@ public class PlayerActivity extends AppCompatActivity {
 
         subBtn.setOnClickListener(v -> toggleSubs());
         findViewById(R.id.rotate_btn).setOnClickListener(v -> toggleRotate());
+        findViewById(R.id.up_next_play).setOnClickListener(v -> playNext());
+        findViewById(R.id.up_next_cancel).setOnClickListener(v -> {
+            advanceCancelled = true;
+            hideUpNext();
+        });
+
+        buildPlaylist();
+
+        player.addListener(new Player.Listener() {
+            @Override
+            public void onPlaybackStateChanged(int state) {
+                if (state == Player.STATE_ENDED) onEnded();
+            }
+        });
+
+        playCurrent();
+
+        showHint("Tap: controls | Double-tap sides: " + seekSeconds + "s | Swipe sides: bright / vol", 3000);
+    }
+
+    private void readSettings() {
+        SharedPreferences sp = getSharedPreferences("val", MODE_PRIVATE);
+        autoPlayNext = sp.getBoolean("autoplay", true);
+        seekSeconds = sp.getInt("seek", 10);
+        if (seekSeconds <= 0) seekSeconds = 10;
+    }
+
+    private void buildPlaylist() {
+        playlist.clear();
+        index = 0;
+        showTitle = "";
+        int si = getIntent().getIntExtra("show_index", -1);
+        int ei = getIntent().getIntExtra("ep_index", -1);
+        if (si >= 0 && si < Repo.shows.size()) {
+            Show s = Repo.shows.get(si);
+            if (!s.episodes.isEmpty()) {
+                playlist.addAll(s.episodes);
+                showTitle = s.title;
+                index = ei;
+            }
+        }
+        if (playlist.isEmpty()) {
+            Episode e = new Episode();
+            e.video = video;
+            String sub = getIntent().getStringExtra("sub");
+            if (sub != null) {
+                e.subtitle = Uri.parse(sub);
+                e.subtitleMime = getIntent().getStringExtra("sub_mime");
+            }
+            e.label = getIntent().getStringExtra("title");
+            if (e.label == null) e.label = "";
+            playlist.add(e);
+            index = 0;
+        }
+        if (index < 0 || index >= playlist.size()) index = 0;
+    }
+
+    private void playCurrent() {
+        if (playlist.isEmpty() || index < 0 || index >= playlist.size()) return;
+        Episode e = playlist.get(index);
+        video = e.video;
 
         MediaItem.Builder mb = new MediaItem.Builder().setUri(video);
-        String sub = getIntent().getStringExtra("sub");
-        if (sub != null) {
-            String mime = getIntent().getStringExtra("sub_mime");
-            if (mime == null) mime = "application/x-subrip";
+        if (e.subtitle != null) {
+            String mime = e.subtitleMime != null ? e.subtitleMime : "application/x-subrip";
             MediaItem.SubtitleConfiguration sc =
-                    new MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub))
+                    new MediaItem.SubtitleConfiguration.Builder(e.subtitle)
                             .setMimeType(mime)
                             .setLanguage("en")
                             .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
                             .build();
             mb.setSubtitleConfigurations(Collections.singletonList(sc));
         }
+
         player.setMediaItem(mb.build());
-        player.addListener(new Player.Listener() {
-            @Override
-            public void onPlaybackStateChanged(int state) {
-                if (state == Player.STATE_ENDED && video != null) {
-                    long d = player.getDuration();
-                    if (d > 0) Progress.save(PlayerActivity.this, video, d, d);
-                }
-            }
-        });
+        player.setTrackSelectionParameters(
+                player.getTrackSelectionParameters().buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subsOn).build());
         player.prepare();
 
         long saved = Progress.pos(this, video);
         if (saved > 5000L) player.seekTo(saved);
         player.play();
 
-        String title = getIntent().getStringExtra("title");
-        if (title != null) setTitle(title);
+        String name = showTitle == null || showTitle.isEmpty() ? "" : showTitle + "  ";
+        setTitle(name + (e.label != null ? e.label : ""));
 
-        showHint("Tap: controls | Double-tap sides: 10s | Swipe sides: bright / vol", 2800);
+        advanceCancelled = false;
+        upNextShown = false;
+        hideUpNext();
+    }
+
+    private boolean hasNext() {
+        return index + 1 < playlist.size();
+    }
+
+    private String nextName() {
+        if (!hasNext()) return "";
+        Episode n = playlist.get(index + 1);
+        String t = showTitle == null || showTitle.isEmpty() ? "" : showTitle + " \u00b7 ";
+        return t + (n.label != null ? n.label : n.name);
+    }
+
+    private void playNext() {
+        if (!hasNext()) return;
+        if (video != null) {
+            long d = player.getDuration();
+            if (d > 0) Progress.save(this, video, d, d);
+        }
+        index++;
+        playCurrent();
+    }
+
+    private void onEnded() {
+        if (video != null) {
+            long d = player.getDuration();
+            if (d > 0) Progress.save(this, video, d, d);
+        }
+        if (autoPlayNext && hasNext() && !advanceCancelled) playNext();
+    }
+
+    private void hideUpNext() {
+        if (upNext != null) upNext.setVisibility(View.GONE);
     }
 
     private void enterImmersive() {
@@ -185,8 +323,9 @@ public class PlayerActivity extends AppCompatActivity {
                     ui.removeCallbacks(singleTap);
                     if (dbl) {
                         lastTapAt = 0;
-                        if (x < v.getWidth() / 2f) seekBy(-SEEK_MS, true);
-                        else seekBy(SEEK_MS, false);
+                        long delta = seekSeconds * 1000L;
+                        if (x < v.getWidth() / 2f) seekBy(-delta, true);
+                        else seekBy(delta, false);
                     } else {
                         lastTapAt = now;
                         lastTapX = x;
@@ -206,7 +345,8 @@ public class PlayerActivity extends AppCompatActivity {
         if (pos < 0) pos = 0;
         if (dur > 0 && pos > dur) pos = dur;
         player.seekTo(pos);
-        showHint(back ? "\u23EA 10s" : "10s \u23E9");
+        long s = Math.abs(delta) / 1000L;
+        showHint(back ? "\u23EA " + s + "s" : s + "s \u23E9");
     }
 
     private float currentBrightness() {
@@ -258,6 +398,14 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        readSettings();
+        ui.removeCallbacks(tick);
+        ui.post(tick);
+    }
+
+    @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         enterImmersive();
@@ -266,6 +414,7 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         super.onStop();
+        ui.removeCallbacks(tick);
         if (player != null && video != null) {
             long p = player.getCurrentPosition();
             long d = player.getDuration();

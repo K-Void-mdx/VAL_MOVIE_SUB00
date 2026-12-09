@@ -22,6 +22,7 @@ import java.util.TreeMap;
 public class EpisodeActivity extends AppCompatActivity {
 
     private Show show;
+    private int showIndex;
     private final List<Row> rows = new ArrayList<>();
     private RowAdapter adapter;
 
@@ -30,6 +31,7 @@ public class EpisodeActivity extends AppCompatActivity {
         String title;
         String meta;
         int progress;
+        int epIndex;
         Episode ep;
     }
 
@@ -47,6 +49,7 @@ public class EpisodeActivity extends AppCompatActivity {
             finish();
             return;
         }
+        showIndex = idx;
         show = Repo.shows.get(idx);
         ((TextView) findViewById(R.id.header)).setText(show.title);
 
@@ -65,6 +68,8 @@ public class EpisodeActivity extends AppCompatActivity {
                 i.putExtra("sub_mime", e.subtitleMime);
             }
             i.putExtra("title", show.title + "  " + e.label);
+            i.putExtra("show_index", showIndex);
+            i.putExtra("ep_index", r.epIndex);
             startActivity(i);
         });
 
@@ -123,6 +128,7 @@ public class EpisodeActivity extends AppCompatActivity {
             for (Episode e : eps) {
                 Row r = new Row();
                 r.ep = e;
+                r.epIndex = show.episodes.indexOf(e);
                 rows.add(r);
             }
         }
@@ -137,6 +143,7 @@ public class EpisodeActivity extends AppCompatActivity {
             for (Episode e : movies) {
                 Row r = new Row();
                 r.ep = e;
+                r.epIndex = show.episodes.indexOf(e);
                 rows.add(r);
             }
         }
