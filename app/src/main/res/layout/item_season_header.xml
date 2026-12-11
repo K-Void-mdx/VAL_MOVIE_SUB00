@@ -29,6 +29,15 @@
             android:text="0%"
             android:textColor="#9FB3C8"
             android:textSize="12sp" />
+
+        <CheckBox
+            android:id="@+id/hdr_check"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:clickable="false"
+            android:focusable="false"
+            android:visibility="gone" />
     </LinearLayout>
 
     <ProgressBar

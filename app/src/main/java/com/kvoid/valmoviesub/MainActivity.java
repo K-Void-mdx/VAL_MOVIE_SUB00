@@ -78,6 +78,7 @@ public class MainActivity extends AppCompatActivity {
     private void pickFolder() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(i, REQ_TREE);
     }
@@ -89,7 +90,8 @@ public class MainActivity extends AppCompatActivity {
             Uri uri = data.getData();
             try {
                 getContentResolver().takePersistableUriPermission(
-                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             } catch (Exception ignored) {
             }
             Set<String> old = prefs().getStringSet("folders", new HashSet<>());

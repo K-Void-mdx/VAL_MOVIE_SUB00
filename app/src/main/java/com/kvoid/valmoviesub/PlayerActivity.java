@@ -36,6 +36,7 @@ public class PlayerActivity extends AppCompatActivity {
     private static final long DOUBLE_TAP_MS = 280L;
     private static final long ADVANCE_WINDOW_MS = 20000L;
     private static final long CONTROLS_TIMEOUT_MS = 3000L;
+    private static final long SUB_STEP_MS = 500L;
 
     private ExoPlayer player;
     private PlayerView playerView;
@@ -51,6 +52,11 @@ public class PlayerActivity extends AppCompatActivity {
     private SeekBar seekBar;
     private ImageButton btnPlay;
     private boolean dragging;
+
+    private TextView subMinus;
+    private TextView subDelay;
+    private TextView subPlus;
+    private long subOffsetMs;
 
     private final List<Episode> playlist = new ArrayList<>();
     private int index = 0;
@@ -118,6 +124,11 @@ public class PlayerActivity extends AppCompatActivity {
     private long lastTapAt;
     private float lastTapX, lastTapY;
 
+    private boolean gestureAllowed;
+    private long scrubStart;
+    private long scrubTarget;
+    private long scrubDur;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -137,6 +148,9 @@ public class PlayerActivity extends AppCompatActivity {
         touchSlop = 16f * getResources().getDisplayMetrics().density;
         hint = findViewById(R.id.gesture_hint);
         subBtn = findViewById(R.id.sub_btn);
+        subMinus = findViewById(R.id.sub_minus);
+        subDelay = findViewById(R.id.sub_delay);
+        subPlus = findViewById(R.id.sub_plus);
 
         controls = findViewById(R.id.controls);
         ctrlTitle = findViewById(R.id.ctrl_title);
@@ -158,12 +172,14 @@ public class PlayerActivity extends AppCompatActivity {
         playerView.setOnTouchListener(this::onPlayerTouch);
 
         subBtn.setOnClickListener(v -> toggleSubs());
-        findViewById(R.id.rotate_btn).setOnClickListener(v -> toggleRotate());
+        findViewById(R.id.full_btn).setOnClickListener(v -> toggleRotate());
         findViewById(R.id.up_next_play).setOnClickListener(v -> playNext());
         findViewById(R.id.up_next_cancel).setOnClickListener(v -> {
             advanceCancelled = true;
             hideUpNext();
         });
+        subMinus.setOnClickListener(v -> changeSubOffset(-SUB_STEP_MS));
+        subPlus.setOnClickListener(v -> changeSubOffset(SUB_STEP_MS));
 
         btnPlay.setOnClickListener(v -> {
             if (player == null) return;
@@ -255,35 +271,59 @@ public class PlayerActivity extends AppCompatActivity {
         if (index < 0 || index >= playlist.size()) index = 0;
     }
 
-    private void playCurrent() {
-        if (playlist.isEmpty() || index < 0 || index >= playlist.size()) return;
-        Episode e = playlist.get(index);
-        video = e.video;
+    private boolean syncable(Episode e) {
+        if (e == null || e.subtitle == null) return false;
+        String m = e.subtitleMime;
+        return m != null && (m.contains("subrip") || m.contains("vtt"));
+    }
 
-        MediaItem.Builder mb = new MediaItem.Builder().setUri(video);
-        if (e.subtitle != null) {
+    private MediaItem buildItem(Episode e) {
+        Uri sub = e.subtitle;
+        if (sub != null && subOffsetMs != 0 && syncable(e)) {
+            Uri shifted = Subs.shiftedSrt(this, sub, subOffsetMs);
+            if (shifted != null) sub = shifted;
+        }
+        MediaItem.Builder mb = new MediaItem.Builder().setUri(e.video);
+        if (sub != null) {
             String mime = e.subtitleMime != null ? e.subtitleMime : "application/x-subrip";
             MediaItem.SubtitleConfiguration sc =
-                    new MediaItem.SubtitleConfiguration.Builder(e.subtitle)
+                    new MediaItem.SubtitleConfiguration.Builder(sub)
                             .setMimeType(mime)
                             .setLanguage("en")
                             .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
                             .build();
             mb.setSubtitleConfigurations(Collections.singletonList(sc));
         }
+        return mb.build();
+    }
 
-        player.setMediaItem(mb.build());
+    private void playCurrent() {
+        if (playlist.isEmpty() || index < 0 || index >= playlist.size()) return;
+        Episode e = playlist.get(index);
+        video = e.video;
+        subOffsetMs = getSharedPreferences("val", MODE_PRIVATE)
+                .getLong("suboff:" + video, 0L);
+
+        player.setMediaItem(buildItem(e));
         player.setTrackSelectionParameters(
                 player.getTrackSelectionParameters().buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subsOn).build());
         player.prepare();
 
         long saved = Progress.pos(this, video);
-        if (saved > 5000L) player.seekTo(saved);
+        long savedDur = Progress.dur(this, video);
+        if (saved > 5000L) {
+            if (savedDur > 0 && saved >= savedDur - 5000L) {
+                Progress.save(this, video, 0, savedDur);
+            } else {
+                player.seekTo(saved);
+            }
+        }
         player.play();
 
         updateTitleText();
         updatePlayIcon();
+        updateSubUi();
 
         advanceCancelled = false;
         upNextShown = false;
@@ -293,11 +333,57 @@ public class PlayerActivity extends AppCompatActivity {
     private void updateTitleText() {
         if (playlist.isEmpty() || index < 0 || index >= playlist.size()) return;
         Episode e = playlist.get(index);
-        String name = showTitle == null || showTitle.isEmpty() ? "" : showTitle;
+        String name = showTitle == null ? "" : showTitle;
         String lab = e.label != null ? e.label : "";
-        String full = name.isEmpty() ? lab : (lab.isEmpty() ? name : name + "  \u00b7  " + lab);
+        String epTitle = Titles.get(this, showTitle, e.season, e.number);
+        StringBuilder sb = new StringBuilder();
+        if (!name.isEmpty()) sb.append(name);
+        if (!lab.isEmpty()) {
+            if (sb.length() > 0) sb.append("  \u00b7  ");
+            sb.append(lab);
+        }
+        if (epTitle != null && !epTitle.isEmpty()) {
+            if (sb.length() > 0) sb.append("  \u00b7  ");
+            sb.append(epTitle);
+        }
+        String full = sb.toString();
         if (ctrlTitle != null) ctrlTitle.setText(full);
         setTitle(full);
+    }
+
+    private void updateSubUi() {
+        boolean have = !playlist.isEmpty() && index < playlist.size()
+                && syncable(playlist.get(index));
+        int vis = have ? View.VISIBLE : View.GONE;
+        if (subMinus != null) subMinus.setVisibility(vis);
+        if (subPlus != null) subPlus.setVisibility(vis);
+        if (subDelay != null) {
+            subDelay.setVisibility(vis);
+            if (have) subDelay.setText(String.format("%+.1fs", subOffsetMs / 1000f));
+        }
+    }
+
+    private void changeSubOffset(long delta) {
+        if (playlist.isEmpty() || index < 0 || index >= playlist.size()) return;
+        Episode e = playlist.get(index);
+        if (!syncable(e)) return;
+        subOffsetMs += delta;
+        if (subOffsetMs > 60000L) subOffsetMs = 60000L;
+        if (subOffsetMs < -60000L) subOffsetMs = -60000L;
+        getSharedPreferences("val", MODE_PRIVATE).edit()
+                .putLong("suboff:" + e.video, subOffsetMs).apply();
+        updateSubUi();
+        if (player != null) {
+            long pos = player.getCurrentPosition();
+            boolean wasPlaying = player.isPlaying();
+            player.setMediaItem(buildItem(e), pos);
+            player.setTrackSelectionParameters(
+                    player.getTrackSelectionParameters().buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subsOn).build());
+            player.prepare();
+            if (wasPlaying) player.play();
+        }
+        showHint("Subtitles " + String.format("%+.1fs", subOffsetMs / 1000f));
     }
 
     private void showControls() {
@@ -402,13 +488,21 @@ public class PlayerActivity extends AppCompatActivity {
                 startBrightness = currentBrightness();
                 startVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
                 maxVolume = Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+                float h = v.getHeight();
+                gestureAllowed = h > 0 && downY > h * 0.22f && downY < h * 0.80f;
+                scrubStart = player != null ? player.getCurrentPosition() : 0L;
+                long d = player != null ? player.getDuration() : 0L;
+                scrubDur = d > 0 ? d : 0L;
+                scrubTarget = scrubStart;
                 return true;
             case MotionEvent.ACTION_MOVE: {
                 float dx = Math.abs(e.getX() - downX);
                 float dy = Math.abs(e.getY() - downY);
                 if (!moved && (dx > touchSlop || dy > touchSlop)) {
                     moved = true;
-                    if (dy >= dx) {
+                    if (!gestureAllowed) {
+                        mode = 4;
+                    } else if (dy >= dx) {
                         mode = e.getX() < v.getWidth() / 2f ? 1 : 2;
                     } else {
                         mode = 3;
@@ -429,10 +523,25 @@ public class PlayerActivity extends AppCompatActivity {
                         }
                         showHint("Volume " + vol + "/" + maxVolume);
                     }
+                } else if (mode == 3 && scrubDur > 0) {
+                    long delta = (long) (((e.getX() - downX)
+                            / Math.max(1f, v.getWidth())) * scrubDur);
+                    scrubTarget = Math.max(0L, Math.min(scrubDur, scrubStart + delta));
+                    if (hint != null) {
+                        hint.setText("\u23E9  " + fmt(scrubTarget) + "  /  " + fmt(scrubDur));
+                        hint.setVisibility(View.VISIBLE);
+                        ui.removeCallbacks(hideHint);
+                    }
                 }
                 return true;
             }
             case MotionEvent.ACTION_UP: {
+                if (mode == 3 && moved && player != null) {
+                    player.seekTo(scrubTarget);
+                    ui.postDelayed(hideHint, 400);
+                    showControls();
+                    return true;
+                }
                 if (!moved) {
                     long now = SystemClock.uptimeMillis();
                     float x = e.getX(), y = e.getY();

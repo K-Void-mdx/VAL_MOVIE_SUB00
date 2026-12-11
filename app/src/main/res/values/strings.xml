@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">VAL Movie Sub</string>
+    <string name="app_name">Val Caption Movies</string>
 
     <string name="settings">Settings</string>
     <string name="playback">Playback</string>
@@ -17,9 +17,9 @@
         <item>30 seconds</item>
     </string-array>
 
-    <string name="how_to_use_body">1. Tap the Add folder button and pick the folder that holds your videos.\n2. Titles appear as cards with a banner and how much you have watched. A title you never played says Not opened.\n3. Tap a title to see its seasons and episodes. Tap an episode to play it.\n4. In the player: single tap shows the controls. Double-tap the left or right side to skip back or forward. Swipe up or down on the left side for brightness, and on the right side for volume. The CC button toggles subtitles. The rotate button changes the screen orientation.\n5. Near the end, the next episode auto-plays. You can turn that off in this Settings screen.</string>
+    <string name="how_to_use_body">1. Tap the Add folder button and pick the folder that holds your videos. Pick it once more if Delete ever fails, so the app gets write access.\n2. Titles appear as cards with a banner and how much you have watched. A title you never played says Not opened.\n3. Tap a title to see its seasons and episodes. Tap an episode to play it.\n4. In the player: single tap shows the controls. Double-tap the left or right side to skip back or forward. In the middle area only, swipe up or down on the left for brightness and on the right for volume, or swipe left or right to scrub continuously.\n5. The bottom bar has -0.5 and +0.5 to fix subtitle drift, the CC button, and the fullscreen button. Near the end, the next episode auto-plays.\n6. To delete: long-press an episode. Circles appear. Tap episodes to choose them, tap a season circle to choose that whole season, or use Select all. Then tap Delete. The video and subtitle files are permanently removed from the phone.</string>
 
-    <string name="subtitles_body">Subtitles are optional. A video plays with or without them.\nTo add subtitles, place a subtitle file next to the video with the SAME name, but ending in .srt, .ass or .vtt.\nExample: for Supernatural_360P_S11_E01.mp4 place Supernatural_360P_S11_E01.srt in the same folder.\nThe episode list shows SUB when a matching subtitle is found, and NO SUB otherwise.\nThis app does NOT download films and does NOT translate subtitles. You see English only if the subtitle file, or the track inside the video, is in English. Picture-based subtitles such as PGS or VobSub are not supported.</string>
+    <string name="subtitles_body">Subtitles are optional. A video plays with or without them.\nTo add subtitles, place a subtitle file next to the video with the SAME name, but ending in .srt, .ass or .vtt.\nExample: for Supernatural_360P_S11_E01.mp4 place Supernatural_360P_S11_E01.srt in the same folder.\nThe episode list shows SUB when a matching subtitle is found, and NO SUB otherwise.\nIf subtitles drift ahead of or behind the audio, use the -0.5 and +0.5 buttons in the player bottom bar. The delay is remembered per video.\nThis app does NOT download films and does NOT translate subtitles. You see English only if the subtitle file, or the track inside the video, is in English. Picture-based subtitles such as PGS or VobSub are not supported.</string>
 
-    <string name="about_body">VAL Movie Sub v1.4\nA local, offline video browser with subtitles, watch progress and auto-play.\nNo accounts, no cloud, no ads. The app only reads the folder you choose, and it never moves, renames or deletes your videos. Watch progress is stored on this device only.</string>
+    <string name="about_body">Val Caption Movies v1.5\nA local, offline video browser with subtitles, watch progress and auto-play.\nNo accounts, no cloud, no ads. The app only reads the folder you choose. It never moves or renames your videos. Deleting is only done by you, on purpose, from the episode list. Watch progress is stored on this device only.</string>
 </resources>
